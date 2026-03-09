@@ -1,0 +1,121 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15
+    container_name: healthcare-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: healthcare_booking
+      POSTGRES_USER: healthcare_user
+      POSTGRES_PASSWORD: healthcare_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # Redis for caching and sessions
+  redis:
+    image: redis:7-alpine
+    container_name: healthcare-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  # Python Backend API Server
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: healthcare-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://healthcare_user:healthcare_password@postgres:5432/healthcare_booking
+      - REDIS_URL=redis://redis:6379
+      - SECRET_KEY=your-super-secret-key-change-this-in-production
+      - DEBUG=true
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./backend:/app
+      - /app/__pycache__
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+  # Main Website Frontend
+  main-website:
+    build:
+      context: ./main-website
+      dockerfile: Dockerfile
+    container_name: healthcare-main-website
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000/api/v1
+      - REACT_APP_CLINIC_TEMPLATE_URL=http://localhost:3001
+    depends_on:
+      - backend
+    volumes:
+      - ./main-website:/app
+      - /app/node_modules
+
+  # Clinic Template Frontend
+  clinic-template:
+    build:
+      context: ./clinic-templates
+      dockerfile: Dockerfile
+    container_name: healthcare-clinic-template
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000/api/v1
+    depends_on:
+      - backend
+    volumes:
+      - ./clinic-templates:/app
+      - /app/node_modules
+
+  # Admin Panel Frontend
+  admin-panel:
+    build:
+      context: ./admin-panels
+      dockerfile: Dockerfile
+    container_name: healthcare-admin-panel
+    restart: unless-stopped
+    ports:
+      - "3002:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000/api/v1
+    depends_on:
+      - backend
+    volumes:
+      - ./admin-panels:/app
+      - /app/node_modules
+
+  # Nginx Reverse Proxy (optional)
+  nginx:
+    image: nginx:alpine
+    container_name: healthcare-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./nginx/ssl:/etc/nginx/ssl
+    depends_on:
+      - main-website
+      - clinic-template
+      - admin-panel
+      - backend
+
+volumes:
+  postgres_data:
+  redis_data: 
